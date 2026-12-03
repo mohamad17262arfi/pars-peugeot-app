@@ -1,45 +1,47 @@
-
 package com.parspeugeot.app
 
-import android.app.Activity
-import android.os.Bundle
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Color
 import android.net.Uri
-import android.provider.MediaStore
+import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.*
-import android.icu.text.SimpleDateFormat
-import android.icu.util.ULocale
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
+import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Locale
 
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
 
-    private val CAMERA_REQUEST = 101
-    private val gold = Color.rgb(212, 175, 55)
-    private val black = Color.rgb(15, 15, 15)
+    private val prefs by lazy { getSharedPreferences("pars_peugeot_data", MODE_PRIVATE) }
+    private var pendingPhotoFile: File? = null
+    private var savedPhotoPath: String? = null
 
-    private lateinit var root: LinearLayout
-    private lateinit var customerInput: EditText
-    private lateinit var phoneInput: EditText
-    private lateinit var plateInput: EditText
-    private lateinit var modelInput: EditText
-    private lateinit var mileageInput: EditText
-    private lateinit var repairInput: EditText
-    private lateinit var vehicleSpinner: Spinner
-    private lateinit var repairSpinner: Spinner
+    private lateinit var customerName: EditText
+    private lateinit var phone: EditText
+    private lateinit var plate: EditText
+    private lateinit var model: EditText
+    private lateinit var mileage: EditText
+    private lateinit var repairDetails: EditText
+    private lateinit var vehicleType: Spinner
+    private lateinit var repairType: Spinner
+    private lateinit var photoStatus: TextView
+    private lateinit var content: LinearLayout
 
-    private var photoFileName: String? = null
-
-    private val prefs by lazy {
-        getSharedPreferences("pars_peugeot_data", MODE_PRIVATE)
+    private val takePicture = registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        if (success && pendingPhotoFile?.exists() == true) {
+            savedPhotoPath = pendingPhotoFile!!.absolutePath
+            photoStatus.text = "عکس خودرو ثبت شد"
+        } else {
+            pendingPhotoFile?.delete()
+            photoStatus.text = "ثبت عکس انجام نشد؛ دوباره تلاش کنید"
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,413 +49,251 @@ class MainActivity : Activity() {
         showForm()
     }
 
-    private fun persianDate(): String {
-        val locale = ULocale("fa_IR@calendar=persian")
-        val formatter = SimpleDateFormat("yyyy/M/d, H:mm", locale)
-        return formatter.format(Date())
-    }
-
     private fun showForm() {
-        root = LinearLayout(this).apply {
+        content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(22, 24, 22, 24)
-            setBackgroundColor(black)
+            setPadding(24, 24, 24, 24)
+            setBackgroundColor(0xFF101010.toInt())
         }
 
-        val scroll = ScrollView(this)
-        scroll.addView(root)
-
-        addText("تعمیرگاه پارس پژو", 27f, gold)
-        addText("مدیریت: مصطفی عارفی", 16f, gold)
-        addText("ثبت اطلاعات و پذیرش خودرو", 15f, Color.WHITE)
-
-        customerInput = addInput("نام مشتری")
-        phoneInput = addInput("شماره موبایل مشتری")
-        plateInput = addInput("شماره پلاک خودرو")
-
-        addText("نوع خودرو", 15f, gold)
-        vehicleSpinner = addSpinner(listOf("ایرانی", "خارجی"))
-
-        modelInput = addInput("مدل خودرو")
-        mileageInput = addInput("کیلومتر خودرو")
-
-        addText("نوع تعمیر", 15f, gold)
-        repairSpinner = addSpinner(
-            listOf(
-                "موتور",
-                "گیربکس",
-                "جلوبندی",
-                "برق خودرو",
-                "ترمز",
-                "سرویس دوره‌ای",
-                "سایر"
-            )
-        )
-
-        repairInput = addInput("شرح تعمیرات")
-
-        makeButton("📷 عکس گرفتن از پلاک خودرو") {
-            takePhoto()
-        }
-
-        makeButton("ذخیره پرونده") {
-            saveRecord(false)
-        }
-
-        makeButton("ذخیره پرونده و آماده‌سازی پیامک مشتری") {
-            saveRecord(true)
-        }
-
-        makeButton("مشاهده بایگانی پرونده‌ها") {
-            showArchive()
-        }
-
-        makeButton("صفحه اینستاگرام تعمیرگاه") {
-            openInstagram()
-        }
-
+        val scroll = ScrollView(this).apply { addView(content) }
         setContentView(scroll)
+
+        addText("تعمیرگاه پارس پژو", 26, 0xFFFFD700.toInt(), true)
+        addText("ثبت پذیرش خودرو", 18, 0xFFFFFFFF.toInt(), true)
+
+        customerName = addInput("نام و نام خانوادگی مشتری")
+        phone = addInput("شماره موبایل", android.text.InputType.TYPE_CLASS_PHONE)
+
+        vehicleType = addSpinner(listOf("ایرانی", "خارجی"))
+        plate = addInput("شماره پلاک (دستی وارد کنید)")
+        model = addInput("مدل خودرو")
+        mileage = addInput("کارکرد خودرو (کیلومتر)", android.text.InputType.TYPE_CLASS_NUMBER)
+        repairType = addSpinner(listOf("تعمیر موتور", "جلوبندی", "برق خودرو", "گیربکس", "سرویس دوره‌ای", "سایر"))
+        repairDetails = addInput("شرح تعمیرات و توضیحات")
+
+        val plateHint = TextView(this).apply {
+            text = "┌─────┬─────┬─────┬─────┐\n│   پلاک خودرو را دستی وارد کنید   │\n└─────┴─────┴─────┴─────┘"
+            setTextColor(0xFFFFD700.toInt())
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setPadding(8, 12, 8, 12)
+        }
+        content.addView(plateHint)
+
+        photoStatus = addText("هنوز عکسی ثبت نشده", 14, 0xFFFFFFFF.toInt())
+        addButton("📷 عکس‌برداری از خودرو / پلاک") { openCamera() }
+        addButton("ثبت پذیرش و آماده‌سازی پیامک") { saveRecord() }
+        addButton("مشاهده بایگانی پذیرش‌ها") { showArchive() }
+        addButton("صفحه اینستاگرام تعمیرگاه") { openInstagram() }
     }
 
-    private fun addText(value: String, size: Float, color: Int) {
-        val text = TextView(this).apply {
-            this.text = value
-            textSize = size
+    private fun addText(text: String, size: Int, color: Int, bold: Boolean = false): TextView {
+        val v = TextView(this).apply {
+            this.text = text
+            textSize = size.toFloat()
             setTextColor(color)
             gravity = Gravity.CENTER
-            setPadding(0, 8, 0, 8)
+            setPadding(8, 12, 8, 12)
+            if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
         }
-        root.addView(text)
+        content.addView(v)
+        return v
     }
 
-    private fun addInput(hintText: String): EditText {
-        val edit = EditText(this).apply {
+    private fun addInput(hintText: String, inputType: Int = android.text.InputType.TYPE_CLASS_TEXT): EditText {
+        val e = EditText(this).apply {
             hint = hintText
+            hintTextColor = 0xFFBBBBBB.toInt()
+            setTextColor(0xFFFFFFFF.toInt())
             textSize = 16f
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.LTGRAY)
-            setPadding(12, 8, 12, 8)
+            this.inputType = inputType
+            setSingleLine(false)
+            setPadding(14, 8, 14, 8)
+            setBackgroundColor(0xFF292929.toInt())
         }
-
-        root.addView(
-            edit,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                setMargins(0, 5, 0, 8)
-            }
+        val lp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
         )
-        return edit
+        lp.setMargins(0, 7, 0, 7)
+        content.addView(e, lp)
+        return e
     }
 
     private fun addSpinner(items: List<String>): Spinner {
-        val spinner = Spinner(this)
-        val adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_item,
-            items
-        )
-        adapter.setDropDownViewResource(
-            android.R.layout.simple_spinner_dropdown_item
-        )
-        spinner.adapter = adapter
-        root.addView(spinner)
-        return spinner
+        val s = Spinner(this)
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, items)
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        s.adapter = adapter
+        content.addView(s)
+        return s
     }
 
-    private fun makeButton(text: String, action: () -> Unit) {
-        val button = Button(this).apply {
-            this.text = text
+    private fun addButton(label: String, action: () -> Unit) {
+        val b = Button(this).apply {
+            text = label
+            setTextColor(0xFF111111.toInt())
+            setBackgroundColor(0xFFFFD700.toInt())
             textSize = 15f
-            setTextColor(Color.BLACK)
-            setBackgroundColor(gold)
             setOnClickListener { action() }
         }
-
-        root.addView(
-            button,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                setMargins(0, 9, 0, 9)
-            }
+        val lp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
         )
+        lp.setMargins(0, 10, 0, 10)
+        content.addView(b, lp)
     }
 
-    private fun takePhoto() {
+    private fun openCamera() {
         try {
-            val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
-            startActivityForResult(intent, CAMERA_REQUEST)
+            val dir = File(filesDir, "vehicle_photos")
+            if (!dir.exists()) dir.mkdirs()
+            val photo = File(dir, "car_${System.currentTimeMillis()}.jpg")
+            pendingPhotoFile = photo
+            val uri: Uri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                photo
+            )
+            takePicture.launch(uri)
         } catch (e: Exception) {
-            toast("باز کردن دوربین ممکن نشد. دوربین گوشی را بررسی کنید.")
+            Toast.makeText(this, "باز کردن دوربین ممکن نشد: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
         }
     }
 
-    @Deprecated("Deprecated Android callback")
-    override fun onActivityResult(
-        requestCode: Int,
-        resultCode: Int,
-        data: Intent?
-    ) {
-        super.onActivityResult(requestCode, resultCode, data)
-
-        if (requestCode == CAMERA_REQUEST && resultCode == RESULT_OK) {
-            try {
-                val bitmap = data?.extras?.get("data") as? Bitmap
-
-                if (bitmap == null) {
-                    toast("عکس دریافت نشد. دوباره عکس بگیرید.")
-                    return
-                }
-
-                val fileName =
-                    "pars_photo_${System.currentTimeMillis()}.jpg"
-
-                val file = File(filesDir, fileName)
-
-                FileOutputStream(file).use { output ->
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 95, output)
-                }
-
-                photoFileName = fileName
-                toast("عکس پلاک آماده ذخیره در پرونده است")
-
-            } catch (e: Exception) {
-                toast("ذخیره عکس انجام نشد")
-            }
+    private fun persianDate(): String {
+        return try {
+            val locale = android.icu.util.ULocale("fa_IR@calendar=persian")
+            val format = android.icu.text.SimpleDateFormat("yyyy/MM/dd", locale)
+            format.format(Date())
+        } catch (_: Exception) {
+            SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())
         }
     }
 
-    private fun saveRecord(openSms: Boolean) {
-        val customer = customerInput.text.toString().trim()
-        val phone = phoneInput.text.toString().trim()
-        val plate = plateInput.text.toString().trim()
-        val vehicleType = vehicleSpinner.selectedItem.toString()
-        val model = modelInput.text.toString().trim()
-        val mileage = mileageInput.text.toString().trim()
-        val repairType = repairSpinner.selectedItem.toString()
-        val repair = repairInput.text.toString().trim()
+    private fun persianTime(): String {
+        return SimpleDateFormat("HH:mm", Locale("fa", "IR")).format(Date())
+    }
 
-        if (customer.isEmpty() || plate.isEmpty()) {
-            toast("نام مشتری و شماره پلاک را وارد کنید")
-            return
-        }
-
-        if (openSms && phone.isEmpty()) {
-            toast("برای پیامک، شماره موبایل مشتری را وارد کنید")
+    private fun saveRecord() {
+        val name = customerName.text.toString().trim()
+        val mobile = phone.text.toString().trim()
+        if (name.isEmpty() || mobile.isEmpty()) {
+            Toast.makeText(this, "نام مشتری و شماره موبایل را وارد کنید", Toast.LENGTH_LONG).show()
             return
         }
 
         val date = persianDate()
-
+        val time = persianTime()
         val record = JSONObject().apply {
-            put("customer", customer)
-            put("phone", phone)
-            put("plate", plate)
-            put("vehicleType", vehicleType)
-            put("model", model)
-            put("mileage", mileage)
-            put("repairType", repairType)
-            put("repair", repair)
+            put("id", System.currentTimeMillis().toString())
+            put("name", name)
+            put("phone", mobile)
+            put("vehicleType", vehicleType.selectedItem.toString())
+            put("plate", plate.text.toString())
+            put("model", model.text.toString())
+            put("mileage", mileage.text.toString())
+            put("repairType", repairType.selectedItem.toString())
+            put("details", repairDetails.text.toString())
             put("date", date)
-            put("photo", photoFileName ?: "")
+            put("time", time)
+            put("photo", savedPhotoPath ?: "")
         }
 
-        val records = getRecords()
+        val records = readRecords()
         records.put(record)
+        prefs.edit().putString("records", records.toString()).apply()
 
-        prefs.edit()
-            .putString("records", records.toString())
-            .apply()
+        val message = "مشتری گرامی $name، خودروی شما در تاریخ $date، ساعت $time در تعمیرگاه پارس پژو پذیرش شد.\nhttps://www.instagram.com/mostafaarefi06?avpt=YTV6eWF1a2VkeWZj"
 
-        val savedPhoto = photoFileName
-        photoFileName = null
-
-        toast("پرونده با موفقیت ذخیره شد")
-
-        if (openSms) {
-            prepareSms(customer, phone, date)
-        } else {
-            showForm()
+        val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
+            data = Uri.parse("smsto:${Uri.encode(mobile)}")
+            putExtra("sms_body", message)
         }
-    }
-
-    private fun prepareSms(
-        customer: String,
-        phone: String,
-        date: String
-    ) {
-        val message = """
-مشتری گرامی $customer، خودروی شما در تاریخ $date در تعمیرگاه پارس پژو پذیرش شد.
-
-اینستاگرام:
-https://www.instagram.com/mostafaarefi06?avpt=YTV6eWF1a2VkeWZj
-        """.trimIndent()
 
         try {
-            val intent = Intent(
-                Intent.ACTION_SENDTO,
-                Uri.parse("smsto:${Uri.encode(phone)}")
-            )
-            intent.putExtra("sms_body", message)
-            startActivity(intent)
-            showForm()
-        } catch (e: Exception) {
-            toast("برنامه پیامک گوشی در دسترس نیست")
-            showForm()
+            startActivity(smsIntent)
+        } catch (_: Exception) {
+            Toast.makeText(this, "برنامه پیامک در دسترس نیست؛ پذیرش ذخیره شد", Toast.LENGTH_LONG).show()
         }
+        showForm()
     }
 
-    private fun getRecords(): JSONArray {
+    private fun readRecords(): JSONArray {
         return try {
             JSONArray(prefs.getString("records", "[]"))
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             JSONArray()
         }
     }
 
     private fun showArchive() {
-        val scroll = ScrollView(this)
-
-        val layout = LinearLayout(this).apply {
+        content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(20, 20, 20, 20)
-            setBackgroundColor(black)
+            setBackgroundColor(0xFF101010.toInt())
         }
+        setContentView(ScrollView(this).apply { addView(content) })
+        addText("بایگانی پذیرش‌ها", 24, 0xFFFFD700.toInt(), true)
+        addButton("بازگشت به فرم ثبت پذیرش") { showForm() }
 
-        val title = TextView(this).apply {
-            text = "بایگانی تعمیرگاه پارس پژو"
-            textSize = 23f
-            setTextColor(gold)
-            gravity = Gravity.CENTER
-        }
-        layout.addView(title)
-
-        val records = getRecords()
-
-        if (records.length() == 0) {
-            addArchiveText(layout, "هنوز پرونده‌ای ثبت نشده است")
-        }
+        val records = readRecords()
+        if (records.length() == 0) addText("هنوز پذیرشی ثبت نشده است", 16, 0xFFFFFFFF.toInt())
 
         for (i in records.length() - 1 downTo 0) {
-            val record = records.optJSONObject(i) ?: continue
-
-            val details = """
-مشتری: ${record.optString("customer")}
-تلفن: ${record.optString("phone")}
-پلاک: ${record.optString("plate")}
-نوع خودرو: ${record.optString("vehicleType")}
-مدل: ${record.optString("model")}
-کیلومتر: ${record.optString("mileage")}
-نوع تعمیر: ${record.optString("repairType")}
-شرح تعمیر: ${record.optString("repair")}
-تاریخ پذیرش: ${record.optString("date")}
+            val item = records.optJSONObject(i) ?: continue
+            val summary = """
+                مشتری: ${item.optString("name")}
+                موبایل: ${item.optString("phone")}
+                نوع خودرو: ${item.optString("vehicleType")}
+                مدل: ${item.optString("model")}
+                پلاک: ${item.optString("plate")}
+                کارکرد: ${item.optString("mileage")}
+                تعمیر: ${item.optString("repairType")}
+                تاریخ: ${item.optString("date")} - ساعت: ${item.optString("time")}
+                توضیحات: ${item.optString("details")}
             """.trimIndent()
+            addText(summary, 15, 0xFFFFFFFF.toInt())
 
-            addArchiveText(layout, details)
-
-            val photoName = record.optString("photo")
-
-            if (photoName.isNotEmpty()) {
-                val photoFile = File(filesDir, photoName)
-
-                if (photoFile.exists()) {
-                    val bitmap = BitmapFactory.decodeFile(photoFile.absolutePath)
-
-                    if (bitmap != null) {
-                        val image = ImageView(this).apply {
-                            setImageBitmap(bitmap)
-                            adjustViewBounds = true
-                        }
-                        layout.addView(image)
+            val photoPath = item.optString("photo")
+            if (photoPath.isNotBlank()) {
+                val imageFile = File(photoPath)
+                if (imageFile.exists()) {
+                    val image = ImageView(this).apply {
+                        setImageBitmap(BitmapFactory.decodeFile(imageFile.absolutePath))
+                        adjustViewBounds = true
                     }
+                    content.addView(image)
                 }
             }
 
-            val deleteButton = Button(this).apply {
-                text = "حذف این پرونده"
-                setOnClickListener {
-                    deleteRecord(i)
-                    showArchive()
-                }
-            }
-            layout.addView(deleteButton)
-
-            val separator = View(this).apply {
-                setBackgroundColor(gold)
-            }
-
-            layout.addView(
-                separator,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    2
-                ).apply {
-                    setMargins(0, 15, 0, 15)
-                }
-            )
+            addButton("حذف این پذیرش") { deleteRecord(item.optString("id")) }
+            val divider = View(this).apply { setBackgroundColor(0xFFFFD700.toInt()) }
+            content.addView(divider, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 2
+            ))
         }
-
-        val back = Button(this).apply {
-            text = "بازگشت به صفحه اصلی"
-            setOnClickListener { showForm() }
-        }
-        layout.addView(back)
-
-        scroll.addView(layout)
-        setContentView(scroll)
     }
 
-    private fun addArchiveText(layout: LinearLayout, value: String) {
-        val text = TextView(this).apply {
-            this.text = value
-            textSize = 15f
-            setTextColor(Color.WHITE)
-            setPadding(5, 12, 5, 12)
-        }
-        layout.addView(text)
-    }
-
-    private fun deleteRecord(index: Int) {
-        val records = getRecords()
-        val record = records.optJSONObject(index)
-
-        val photoName = record?.optString("photo") ?: ""
-
-        if (photoName.isNotEmpty()) {
-            File(filesDir, photoName).delete()
-        }
-
+    private fun deleteRecord(id: String) {
+        val old = readRecords()
         val updated = JSONArray()
-
-        for (i in 0 until records.length()) {
-            if (i != index) {
-                updated.put(records.getJSONObject(i))
+        for (i in 0 until old.length()) {
+            val item = old.optJSONObject(i) ?: continue
+            if (item.optString("id") != id) updated.put(item)
+            else {
+                val photo = item.optString("photo")
+                if (photo.isNotBlank()) File(photo).delete()
             }
         }
-
-        prefs.edit()
-            .putString("records", updated.toString())
-            .apply()
-
-        toast("پرونده حذف شد")
+        prefs.edit().putString("records", updated.toString()).apply()
+        showArchive()
     }
 
     private fun openInstagram() {
-        try {
-            val intent = Intent(
-                Intent.ACTION_VIEW,
-                Uri.parse("https://www.instagram.com/mostafaarefi06?avpt=YTV6eWF1a2VkeWZj")
-            )
-            startActivity(intent)
-        } catch (e: Exception) {
-            toast("باز کردن اینستاگرام ممکن نشد")
-        }
-    }
-
-    private fun toast(message: String) {
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        val uri = Uri.parse("https://www.instagram.com/mostafaarefi06?avpt=YTV6eWF1a2VkeWZj")
+        startActivity(Intent(Intent.ACTION_VIEW, uri))
     }
 }
