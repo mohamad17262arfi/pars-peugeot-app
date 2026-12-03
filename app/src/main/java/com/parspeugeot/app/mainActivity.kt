@@ -12,17 +12,17 @@ import android.provider.MediaStore
 import android.view.Gravity
 import android.view.View
 import android.widget.*
+import android.icu.text.SimpleDateFormat
+import android.icu.util.ULocale
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 class MainActivity : Activity() {
 
-    private val cameraCode = 101
+    private val CAMERA_REQUEST = 101
     private val gold = Color.rgb(212, 175, 55)
     private val black = Color.rgb(15, 15, 15)
 
@@ -47,6 +47,12 @@ class MainActivity : Activity() {
         showForm()
     }
 
+    private fun persianDate(): String {
+        val locale = ULocale("fa_IR@calendar=persian")
+        val formatter = SimpleDateFormat("yyyy/M/d, H:mm", locale)
+        return formatter.format(Date())
+    }
+
     private fun showForm() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -57,17 +63,9 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this)
         scroll.addView(root)
 
-        val title = TextView(this).apply {
-            text = "تعمیرگاه پارس پژو"
-            textSize = 27f
-            setTextColor(gold)
-            gravity = Gravity.CENTER
-            setPadding(0, 10, 0, 8)
-        }
-        root.addView(title)
-
+        addText("تعمیرگاه پارس پژو", 27f, gold)
         addText("مدیریت: مصطفی عارفی", 16f, gold)
-        addText("ثبت اطلاعات خودرو و تعمیرات", 15f, Color.WHITE)
+        addText("ثبت اطلاعات و پذیرش خودرو", 15f, Color.WHITE)
 
         customerInput = addInput("نام مشتری")
         phoneInput = addInput("شماره موبایل مشتری")
@@ -76,7 +74,7 @@ class MainActivity : Activity() {
         addText("نوع خودرو", 15f, gold)
         vehicleSpinner = addSpinner(listOf("ایرانی", "خارجی"))
 
-        modelInput = addInput("مدل خودرو؛ مثال: پژو ۲۰۶")
+        modelInput = addInput("مدل خودرو")
         mileageInput = addInput("کیلومتر خودرو")
 
         addText("نوع تعمیر", 15f, gold)
@@ -92,18 +90,18 @@ class MainActivity : Activity() {
             )
         )
 
-        repairInput = addInput("شرح تعمیرات و توضیحات")
+        repairInput = addInput("شرح تعمیرات")
 
-        makeButton("📷 عکس گرفتن از پلاک و خودرو") {
+        makeButton("📷 عکس گرفتن از پلاک خودرو") {
             takePhoto()
         }
 
-        makeButton("ذخیره پرونده خودرو") {
-            saveRecord()
+        makeButton("ذخیره پرونده") {
+            saveRecord(false)
         }
 
-        makeButton("ارسال پیامک پذیرش خودرو") {
-            sendIntakeSms()
+        makeButton("ذخیره پرونده و آماده‌سازی پیامک مشتری") {
+            saveRecord(true)
         }
 
         makeButton("مشاهده بایگانی پرونده‌ها") {
@@ -117,13 +115,9 @@ class MainActivity : Activity() {
         setContentView(scroll)
     }
 
-    private fun addText(
-        value: String,
-        size: Float,
-        color: Int
-    ) {
+    private fun addText(value: String, size: Float, color: Int) {
         val text = TextView(this).apply {
-            text = value
+            this.text = value
             textSize = size
             setTextColor(color)
             gravity = Gravity.CENTER
@@ -139,7 +133,6 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             setHintTextColor(Color.LTGRAY)
             setPadding(12, 8, 12, 8)
-            setSingleLine(false)
         }
 
         root.addView(
@@ -169,10 +162,7 @@ class MainActivity : Activity() {
         return spinner
     }
 
-    private fun makeButton(
-        text: String,
-        action: () -> Unit
-    ) {
+    private fun makeButton(text: String, action: () -> Unit) {
         val button = Button(this).apply {
             this.text = text
             textSize = 15f
@@ -195,18 +185,13 @@ class MainActivity : Activity() {
     private fun takePhoto() {
         try {
             val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
-
-            if (intent.resolveActivity(packageManager) != null) {
-                startActivityForResult(intent, cameraCode)
-            } else {
-                toast("برنامه دوربین روی گوشی پیدا نشد")
-            }
+            startActivityForResult(intent, CAMERA_REQUEST)
         } catch (e: Exception) {
-            toast("باز کردن دوربین ممکن نشد: ${e.localizedMessage}")
+            toast("باز کردن دوربین ممکن نشد. دوربین گوشی را بررسی کنید.")
         }
     }
 
-    @Deprecated("Deprecated in Android, kept for compatibility")
+    @Deprecated("Deprecated Android callback")
     override fun onActivityResult(
         requestCode: Int,
         resultCode: Int,
@@ -214,12 +199,12 @@ class MainActivity : Activity() {
     ) {
         super.onActivityResult(requestCode, resultCode, data)
 
-        if (requestCode == cameraCode && resultCode == RESULT_OK) {
+        if (requestCode == CAMERA_REQUEST && resultCode == RESULT_OK) {
             try {
                 val bitmap = data?.extras?.get("data") as? Bitmap
 
                 if (bitmap == null) {
-                    toast("عکس دریافت نشد؛ دوباره امتحان کنید")
+                    toast("عکس دریافت نشد. دوباره عکس بگیرید.")
                     return
                 }
 
@@ -229,11 +214,11 @@ class MainActivity : Activity() {
                 val file = File(filesDir, fileName)
 
                 FileOutputStream(file).use { output ->
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output)
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 95, output)
                 }
 
                 photoFileName = fileName
-                toast("عکس در پرونده موقت آماده ذخیره است")
+                toast("عکس پلاک آماده ذخیره در پرونده است")
 
             } catch (e: Exception) {
                 toast("ذخیره عکس انجام نشد")
@@ -241,7 +226,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun saveRecord() {
+    private fun saveRecord(openSms: Boolean) {
         val customer = customerInput.text.toString().trim()
         val phone = phoneInput.text.toString().trim()
         val plate = plateInput.text.toString().trim()
@@ -252,14 +237,16 @@ class MainActivity : Activity() {
         val repair = repairInput.text.toString().trim()
 
         if (customer.isEmpty() || plate.isEmpty()) {
-            toast("نام مشتری و پلاک خودرو را وارد کنید")
+            toast("نام مشتری و شماره پلاک را وارد کنید")
             return
         }
 
-        val date = SimpleDateFormat(
-            "yyyy/MM/dd - HH:mm",
-            Locale.getDefault()
-        ).format(Date())
+        if (openSms && phone.isEmpty()) {
+            toast("برای پیامک، شماره موبایل مشتری را وارد کنید")
+            return
+        }
+
+        val date = persianDate()
 
         val record = JSONObject().apply {
             put("customer", customer)
@@ -281,9 +268,42 @@ class MainActivity : Activity() {
             .putString("records", records.toString())
             .apply()
 
+        val savedPhoto = photoFileName
         photoFileName = null
+
         toast("پرونده با موفقیت ذخیره شد")
-        showForm()
+
+        if (openSms) {
+            prepareSms(customer, phone, date)
+        } else {
+            showForm()
+        }
+    }
+
+    private fun prepareSms(
+        customer: String,
+        phone: String,
+        date: String
+    ) {
+        val message = """
+مشتری گرامی $customer، خودروی شما در تاریخ $date در تعمیرگاه پارس پژو پذیرش شد.
+
+اینستاگرام:
+https://www.instagram.com/mostafaarefi06?avpt=YTV6eWF1a2VkeWZj
+        """.trimIndent()
+
+        try {
+            val intent = Intent(
+                Intent.ACTION_SENDTO,
+                Uri.parse("smsto:${Uri.encode(phone)}")
+            )
+            intent.putExtra("sms_body", message)
+            startActivity(intent)
+            showForm()
+        } catch (e: Exception) {
+            toast("برنامه پیامک گوشی در دسترس نیست")
+            showForm()
+        }
     }
 
     private fun getRecords(): JSONArray {
@@ -296,6 +316,7 @@ class MainActivity : Activity() {
 
     private fun showArchive() {
         val scroll = ScrollView(this)
+
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(20, 20, 20, 20)
@@ -320,28 +341,34 @@ class MainActivity : Activity() {
             val record = records.optJSONObject(i) ?: continue
 
             val details = """
-                مشتری: ${record.optString("customer")}
-                تلفن: ${record.optString("phone")}
-                پلاک: ${record.optString("plate")}
-                نوع خودرو: ${record.optString("vehicleType")}
-                مدل: ${record.optString("model")}
-                کیلومتر: ${record.optString("mileage")}
-                نوع تعمیر: ${record.optString("repairType")}
-                شرح تعمیر: ${record.optString("repair")}
-                تاریخ پذیرش: ${record.optString("date")}
+مشتری: ${record.optString("customer")}
+تلفن: ${record.optString("phone")}
+پلاک: ${record.optString("plate")}
+نوع خودرو: ${record.optString("vehicleType")}
+مدل: ${record.optString("model")}
+کیلومتر: ${record.optString("mileage")}
+نوع تعمیر: ${record.optString("repairType")}
+شرح تعمیر: ${record.optString("repair")}
+تاریخ پذیرش: ${record.optString("date")}
             """.trimIndent()
 
             addArchiveText(layout, details)
 
             val photoName = record.optString("photo")
+
             if (photoName.isNotEmpty()) {
                 val photoFile = File(filesDir, photoName)
+
                 if (photoFile.exists()) {
-                    val image = ImageView(this).apply {
-                        setImageBitmap(BitmapFactory.decodeFile(photoFile.absolutePath))
-                        adjustViewBounds = true
+                    val bitmap = BitmapFactory.decodeFile(photoFile.absolutePath)
+
+                    if (bitmap != null) {
+                        val image = ImageView(this).apply {
+                            setImageBitmap(bitmap)
+                            adjustViewBounds = true
+                        }
+                        layout.addView(image)
                     }
-                    layout.addView(image)
                 }
             }
 
@@ -357,6 +384,7 @@ class MainActivity : Activity() {
             val separator = View(this).apply {
                 setBackgroundColor(gold)
             }
+
             layout.addView(
                 separator,
                 LinearLayout.LayoutParams(
@@ -378,12 +406,9 @@ class MainActivity : Activity() {
         setContentView(scroll)
     }
 
-    private fun addArchiveText(
-        layout: LinearLayout,
-        value: String
-    ) {
+    private fun addArchiveText(layout: LinearLayout, value: String) {
         val text = TextView(this).apply {
-            text = value
+            this.text = value
             textSize = 15f
             setTextColor(Color.WHITE)
             setPadding(5, 12, 5, 12)
@@ -396,11 +421,13 @@ class MainActivity : Activity() {
         val record = records.optJSONObject(index)
 
         val photoName = record?.optString("photo") ?: ""
+
         if (photoName.isNotEmpty()) {
             File(filesDir, photoName).delete()
         }
 
         val updated = JSONArray()
+
         for (i in 0 until records.length()) {
             if (i != index) {
                 updated.put(records.getJSONObject(i))
@@ -412,41 +439,6 @@ class MainActivity : Activity() {
             .apply()
 
         toast("پرونده حذف شد")
-    }
-
-    private fun sendIntakeSms() {
-        val phone = phoneInput.text.toString().trim()
-
-        if (phone.isEmpty()) {
-            toast("شماره موبایل مشتری را وارد کنید")
-            return
-        }
-
-        val message = """
-            مشتری گرامی،
-            خودروی شما در تعمیرگاه پارس پژو پذیرش شد.
-            نام مشتری: ${customerInput.text}
-            پلاک: ${plateInput.text}
-            نوع خودرو: ${vehicleSpinner.selectedItem}
-            مدل خودرو: ${modelInput.text}
-            نوع تعمیر: ${repairSpinner.selectedItem}
-            کیلومتر: ${mileageInput.text}
-
-            مدیریت: مصطفی عارفی
-            اینستاگرام:
-            https://www.instagram.com/mostafaarefi06?avpt=YTV6eWF1a2VkeWZj
-        """.trimIndent()
-
-        try {
-            val intent = Intent(
-                Intent.ACTION_SENDTO,
-                Uri.parse("smsto:${Uri.encode(phone)}")
-            )
-            intent.putExtra("sms_body", message)
-            startActivity(intent)
-        } catch (e: Exception) {
-            toast("برنامه پیامک در دسترس نیست")
-        }
     }
 
     private fun openInstagram() {
