@@ -262,38 +262,4 @@ class MainActivity : ComponentActivity() {
                 val imageFile = File(photoPath)
                 if (imageFile.exists()) {
                     val image = ImageView(this).apply {
-                        setImageBitmap(BitmapFactory.decodeFile(imageFile.absolutePath))
-                        adjustViewBounds = true
-                    }
-                    content.addView(image)
-                }
-            }
-
-            addButton("حذف این پذیرش") { deleteRecord(item.optString("id")) }
-            val divider = View(this).apply { setBackgroundColor(0xFFFFD700.toInt()) }
-            content.addView(divider, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 2
-            ))
-        }
-    }
-
-    private fun deleteRecord(id: String) {
-        val old = readRecords()
-        val updated = JSONArray()
-        for (i in 0 until old.length()) {
-            val item = old.optJSONObject(i) ?: continue
-            if (item.optString("id") != id) updated.put(item)
-            else {
-                val photo = item.optString("photo")
-                if (photo.isNotBlank()) File(photo).delete()
-            }
-        }
-        prefs.edit().putString("records", updated.toString()).apply()
-        showArchive()
-    }
-
-    private fun openInstagram() {
-        val uri = Uri.parse("https://www.instagram.com/mostafaarefi06?avpt=YTV6eWF1a2VkeWZj")
-        startActivity(Intent(Intent.ACTION_VIEW, uri))
-    }
-}
+                        setImageBitmap
